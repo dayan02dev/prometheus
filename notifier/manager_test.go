@@ -191,7 +191,7 @@ func TestHandlerSendAll(t *testing.T) {
 	}
 	defer func() {
 		for _, ams := range h.alertmanagers {
-			ams.cleanSendLoops(ams.ams...)
+			ams.cleanSendLoops(true, ams.ams...)
 		}
 	}()
 
@@ -335,7 +335,7 @@ func TestHandlerSendAllRemapPerAm(t *testing.T) {
 	defer func() {
 		// Stop send loops.
 		for _, ams := range h.alertmanagers {
-			ams.cleanSendLoops(ams.ams...)
+			ams.cleanSendLoops(true, ams.ams...)
 		}
 	}()
 
@@ -1249,7 +1249,7 @@ func TestAlerstRelabelingIsIsolated(t *testing.T) {
 	}
 	defer func() {
 		for _, ams := range h.alertmanagers {
-			ams.cleanSendLoops(ams.ams...)
+			ams.cleanSendLoops(true, ams.ams...)
 		}
 	}()
 
@@ -1320,7 +1320,7 @@ func TestNotifierQueueIndependentOfFailedAlertmanager(t *testing.T) {
 	}
 	defer func() {
 		for _, ams := range h.alertmanagers {
-			ams.cleanSendLoops(ams.ams...)
+			ams.cleanSendLoops(true, ams.ams...)
 		}
 	}()
 
@@ -1422,7 +1422,7 @@ alerting:
 	defer func() {
 		for _, ams := range n.alertmanagers {
 			ams.mtx.Lock()
-			ams.cleanSendLoops(ams.ams...)
+			ams.cleanSendLoops(true, ams.ams...)
 			ams.mtx.Unlock()
 		}
 	}()

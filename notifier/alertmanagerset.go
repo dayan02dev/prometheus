@@ -118,7 +118,9 @@ func (s *alertmanagerSet) sync(tgs []*targetgroup.Group) {
 			continue
 		}
 		seen[us] = struct{}{}
-		s.cleanSendLoops(am)
+		// Do not drain: the Alertmanager is gone and draining here would block
+		// Send and every other caller of the locks for queue/batch x timeout.
+		s.cleanSendLoops(false, am)
 	}
 }
 
@@ -164,12 +166,13 @@ func (s *alertmanagerSet) addSendLoops(ams []alertmanager) {
 }
 
 // cleanSendLoops stops and cleans the send loops for each removed alertmanager.
+// Queues are drained only if drain is true, see sendLoop.stop.
 // This function expects the caller to acquire needed locks.
-func (s *alertmanagerSet) cleanSendLoops(ams ...alertmanager) {
+func (s *alertmanagerSet) cleanSendLoops(drain bool, ams ...alertmanager) {
 	for _, am := range ams {
 		us := am.url().String()
 		if sendLoop, ok := s.sendLoops[us]; ok {
-			sendLoop.stop()
+			sendLoop.stop(drain)
 			delete(s.sendLoops, us)
 		}
 	}
