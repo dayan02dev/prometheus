@@ -1635,3 +1635,60 @@ func newImmediateAlertManager(done chan<- struct{}) *httptest.Server {
 		close(done)
 	}))
 }
+
+// TestRemovedAlertmanagerDoesNotBlockSend checks that removing an unreachable
+// Alertmanager via service discovery does not block Send while the removed
+// Alertmanager's queue is handled.
+func TestRemovedAlertmanagerDoesNotBlockSend(t *testing.T) {
+	const deadURL = "http://dead:9093/api/v2/alerts"
+	sendTimeout := 50 * time.Millisecond
+
+	fakeDo := func(ctx context.Context, _ *http.Client, _ *http.Request) (*http.Response, error) {
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
+
+	notifier := NewManager(&Options{
+		QueueCapacity:   1000,
+		MaxBatchSize:    10,
+		DrainOnShutdown: true,
+		Do:              fakeDo,
+	}, model.UTF8Validation, nil)
+	amCfg := config.DefaultAlertmanagerConfig
+	amCfg.Timeout = model.Duration(sendTimeout)
+	notifier.alertmanagers = map[string]*alertmanagerSet{
+		"config-0": newTestAlertmanagerSet(&amCfg, nil, notifier.opts, notifier.metrics, deadURL),
+	}
+
+	// Fill the dead Alertmanager's queue; its send loop is not started, as if
+	// every request so far had timed out.
+	notifier.Send(makeTestAlerts(1000)...)
+
+	// Service discovery drops the dead Alertmanager.
+	reloadDone := make(chan struct{})
+	go func() {
+		defer close(reloadDone)
+		notifier.reload(map[string][]*targetgroup.Group{"config-0": {}})
+	}()
+	defer func() { <-reloadDone }()
+	time.Sleep(10 * time.Millisecond)
+
+	sendDone := make(chan struct{})
+	go func() {
+		defer close(sendDone)
+		notifier.Send(makeTestAlerts(1)...)
+	}()
+	select {
+	case <-sendDone:
+	case <-time.After(time.Second):
+		t.Fatal("Send blocked while a removed Alertmanager was being drained")
+	}
+}
+
+func makeTestAlerts(n int) []*Alert {
+	alerts := make([]*Alert, n)
+	for i := range alerts {
+		alerts[i] = &Alert{Labels: labels.FromStrings("alertname", strconv.Itoa(i))}
+	}
+	return alerts
+}
